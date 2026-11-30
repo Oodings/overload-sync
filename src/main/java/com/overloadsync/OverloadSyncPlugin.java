@@ -62,6 +62,8 @@ public class OverloadSyncPlugin extends Plugin
 
 	private final OverloadClock clock = new OverloadClock();
 
+	private final HealCheck healCheck = new HealCheck();
+
 	/** Last boosted level of each decay skill, or -1 if not read yet. */
 	private final int[] lastLevels = new int[DECAY_SKILLS.length];
 
@@ -88,6 +90,16 @@ public class OverloadSyncPlugin extends Plugin
 	}
 
 	/**
+	 * Click timing adjust for chained overloads. With "Keep the 50 HP heal" on, the cue is one tick later: a sip on
+	 * the exact tick the effect wears off cancels the heal, so the click goes in on the tick after (stats sit one
+	 * level down for that one tick).
+	 */
+	int chainAdjust()
+	{
+		return config.clickAdjust() + (config.keepHeal() ? 1 : 0);
+	}
+
+	/**
 	 * Whether a left-click on this potion should be held back right now: an overload until the tick to click the
 	 * next one, a prayer enhance until its effect has worn off.
 	 */
@@ -95,8 +107,8 @@ public class OverloadSyncPlugin extends Plugin
 	{
 		if (OverloadSyncOverlay.OVERLOADS.contains(itemId))
 		{
-			return config.blockOverload() && clock.isOverloadTimingKnown()
-				&& clock.ticksToChainClick(client.getTickCount(), config.clickAdjust()) > 0;
+			return config.blockOverload() && clock.isChainKnown(client.getTickCount())
+				&& clock.ticksToChainClick(client.getTickCount(), chainAdjust()) > 0;
 		}
 		if (OverloadSyncOverlay.PRAYER_ENHANCES.contains(itemId))
 		{
@@ -115,6 +127,8 @@ public class OverloadSyncPlugin extends Plugin
 	protected void startUp()
 	{
 		clock.reset();
+		healCheck.reset();
+		sound.warmUp();
 		Arrays.fill(lastLevels, -1);
 		freshLogin = false;
 		prayerEnhanceUntilTick = -1;
@@ -145,6 +159,7 @@ public class OverloadSyncPlugin extends Plugin
 		{
 			// The decay clock restarts when you log in, so anything known before is stale.
 			clock.reset();
+			healCheck.reset();
 			Arrays.fill(lastLevels, -1);
 			freshLogin = true;
 			prayerEnhanceUntilTick = -1;
@@ -159,6 +174,37 @@ public class OverloadSyncPlugin extends Plugin
 			freshLogin = false;
 			readLevels();
 		}
+
+		int tick = client.getTickCount();
+		healCheck.onTick(tick, client.getBoostedSkillLevel(Skill.HITPOINTS));
+		String verdict = healCheck.poll(tick, client.getRealSkillLevel(Skill.HITPOINTS));
+		if (verdict != null && config.healCheck())
+		{
+			chat(verdict);
+		}
+		// The overlay is drawn after the count goes up, so the number it shows is one ahead of this event's count.
+		countdownSounds(tick + 1);
+	}
+
+	/** The countdown beeps start this many ticks before the click, whatever the Countdown window setting. */
+	private static final int BEEP_FROM = 6;
+
+	/** Beeps on the countdown to the chained click: 6, 4, 2 low, then a longer high one on the 0. */
+	private void countdownSounds(int shownTick)
+	{
+		if (!config.countdownBeeps() || !config.showChainCue() || !clock.isChainKnown(shownTick))
+		{
+			return;
+		}
+		int toClick = clock.ticksToChainClick(shownTick, chainAdjust());
+		if (toClick == 0)
+		{
+			sound.go(config.alertVolume());
+		}
+		else if (toClick > 0 && toClick <= BEEP_FROM && toClick % 2 == 0)
+		{
+			sound.beep(config.alertVolume());
+		}
 	}
 
 	@Subscribe
@@ -170,6 +216,11 @@ public class OverloadSyncPlugin extends Plugin
 		}
 		String message = Text.removeTags(event.getMessage());
 		String lower = message.toLowerCase();
+		if (lower.contains("overload") && (lower.contains("almost run out") || lower.contains("about to run out"))
+			&& config.expiryWarning())
+		{
+			sound.warning(config.alertVolume());
+		}
 		if (lower.contains("prayer enhance"))
 		{
 			if (lower.startsWith("you drink"))
@@ -249,10 +300,13 @@ public class OverloadSyncPlugin extends Plugin
 		if (freshLogin)
 		{
 			clock.onOverloadAlreadyActive(value);
+			healCheck.onTimer(value, client.getTickCount(), false);
 			return;
 		}
 
-		if (clock.onOverloadVarbit(value, client.getTickCount()))
+		boolean sip = clock.onOverloadVarbit(value, client.getTickCount());
+		healCheck.onTimer(value, client.getTickCount(), sip);
+		if (sip)
 		{
 			reportSip();
 		}
@@ -332,6 +386,11 @@ public class OverloadSyncPlugin extends Plugin
 		{
 			sipChat("Perfect overload timing: every re-boost lands on a decay tick, so your stats never dip a level.");
 			ding();
+		}
+		else if (config.keepHeal() && clock.wasLastSipChained())
+		{
+			sipChat("Chained a tick after the last overload wore off, so you keep the 50 HP heal. Your re-boosts now land "
+				+ down + (down == 1 ? " tick" : " ticks") + " after each decay, so stats dip a level for that long each time.");
 		}
 		else
 		{

@@ -26,11 +26,21 @@ class OverloadClock
 	/** Tick of the next re-boost, or -1 if not known yet (e.g. logged in mid-overload). */
 	private int nextReboostTick = -1;
 
+	/** Tick the last overload wore off, or -1. Kept briefly so the chained click can land just after it. */
+	private int expiredTick = -1;
+
+	/** Whether the last sip was a chained one (drunk while one was running, or just after it wore off). */
+	private boolean lastSipChained;
+
+	/** How long after wearing off the chain cue stays up if nothing is drunk (covers the largest adjust). */
+	private static final int CHAIN_GRACE_TICKS = 4;
+
 	void reset()
 	{
 		decayTick = -1;
 		reboostsLeft = 0;
 		nextReboostTick = -1;
+		expiredTick = -1;
 	}
 
 	/** A boosted combat stat dropped by exactly 1 on this tick. */
@@ -47,8 +57,20 @@ class OverloadClock
 	boolean onOverloadVarbit(int value, int tick)
 	{
 		boolean sip = value > reboostsLeft;
+		if (sip)
+		{
+			lastSipChained = reboostsLeft > 0 || (expiredTick != -1 && tick - expiredTick <= CHAIN_GRACE_TICKS);
+		}
+		if (value > 0)
+		{
+			expiredTick = -1;
+		}
 		if (value <= 0)
 		{
+			if (nextReboostTick != -1)
+			{
+				expiredTick = expiryTick();
+			}
 			reboostsLeft = 0;
 			nextReboostTick = -1;
 			return false;
@@ -65,6 +87,11 @@ class OverloadClock
 	{
 		reboostsLeft = Math.max(0, value);
 		nextReboostTick = -1;
+	}
+
+	boolean wasLastSipChained()
+	{
+		return lastSipChained;
 	}
 
 	boolean isDecayKnown()
@@ -125,11 +152,18 @@ class OverloadClock
 	 */
 	int ticksToChainClick(int tick, int adjust)
 	{
-		if (!isOverloadTimingKnown())
+		if (!isChainKnown(tick))
 		{
 			return -1;
 		}
-		return expiryTick() + adjust - tick; // same one-tick click delay as above
+		int expiry = isOverloadTimingKnown() ? expiryTick() : expiredTick;
+		return expiry + adjust - tick; // same one-tick click delay as above
+	}
+
+	/** Whether the chain click can be timed: the overload's end is known, or it wore off only a moment ago. */
+	boolean isChainKnown(int tick)
+	{
+		return isOverloadTimingKnown() || (expiredTick != -1 && tick - expiredTick <= CHAIN_GRACE_TICKS);
 	}
 
 	/**

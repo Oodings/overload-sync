@@ -6,12 +6,16 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 import net.runelite.client.audio.AudioPlayer;
 
-/** A short, soft two-note ding built in memory as a WAV, so there are no sound files. */
+/** The plugin's sounds (ding, expiry warning, countdown beeps), built in memory as WAVs, so there are no sound files. */
 @Singleton
 class PerfectSound
 {
 	private static final int SAMPLE_RATE = 44100;
 	private static final byte[] WAV = build();
+	private static final byte[] WARNING = tones(new int[]{880, 660, 880, 660}, 0.11, 0.04, 0.45);
+	private static final byte[] BEEP = tones(new int[]{440}, 0.12, 0, 0.5, 0.001);
+	private static final byte[] GO = tones(new int[]{880}, 0.5, 0, 0.5, 0.001);
+	private static final byte[] SILENCE = tones(new int[]{440}, 0.02, 0, 0.0, 0.001);
 
 	private final AudioPlayer audioPlayer;
 	private final ScheduledExecutorService executor;
@@ -25,21 +29,53 @@ class PerfectSound
 
 	void ding(int volumePercent)
 	{
+		play(WAV, volumePercent);
+	}
+
+	/** Plays a silent clip once so the first real beep does not pay the one-off cost of starting the audio. */
+	void warmUp()
+	{
+		if (executor != null)
+		{
+			play(SILENCE, 1);
+		}
+	}
+
+	/** Alert for "your overload effect has almost run out". */
+	void warning(int volumePercent)
+	{
+		play(WARNING, volumePercent);
+	}
+
+	/** A countdown beep (low pitch). */
+	void beep(int volumePercent)
+	{
+		play(BEEP, volumePercent);
+	}
+
+	/** The final, longer, higher beep on the tick to click. */
+	void go(int volumePercent)
+	{
+		play(GO, volumePercent);
+	}
+
+	private void play(byte[] wav, int volumePercent)
+	{
 		if (volumePercent <= 0)
 		{
 			return;
 		}
-		// Volume 100 is the full level of the ding (0 dB); lower values are quieter.
+		// Volume 100 is the full level of the sound (0 dB); lower values are quieter.
 		float gain = (float) Math.max(-80.0, 20.0 * Math.log10(Math.min(100, volumePercent) / 100.0));
 		executor.submit(() ->
 		{
 			try
 			{
-				audioPlayer.play(new ByteArrayInputStream(WAV), gain);
+				audioPlayer.play(new ByteArrayInputStream(wav), gain);
 			}
 			catch (Exception ignored)
 			{
-				// No audio device available: the chat message still shows.
+				// No audio device available: the visual cues still show.
 			}
 		});
 	}
@@ -68,6 +104,37 @@ class PerfectSound
 			}
 		}
 
+		return wrap(mix);
+	}
+
+	/** Back-to-back notes: each lasts noteSeconds, with gapSeconds of silence after it. */
+	static byte[] tones(int[] freqs, double noteSeconds, double gapSeconds, double level)
+	{
+		return tones(freqs, noteSeconds, gapSeconds, level, 0.006);
+	}
+
+	/** As above, with the fade-in length: a tiny one makes the onset crisp so it lands right on the tick. */
+	static byte[] tones(int[] freqs, double noteSeconds, double gapSeconds, double level, double attackSeconds)
+	{
+		int noteSamples = (int) (SAMPLE_RATE * noteSeconds);
+		int gapSamples = (int) (SAMPLE_RATE * gapSeconds);
+		double[] mix = new double[freqs.length * (noteSamples + gapSamples)];
+		for (int n = 0; n < freqs.length; n++)
+		{
+			int start = n * (noteSamples + gapSamples);
+			for (int i = 0; i < noteSamples; i++)
+			{
+				double attack = Math.min(1.0, i / (SAMPLE_RATE * attackSeconds));
+				double release = Math.min(1.0, (noteSamples - i) / (SAMPLE_RATE * 0.03));
+				mix[start + i] = Math.sin(2 * Math.PI * freqs[n] * i / SAMPLE_RATE) * attack * release * level;
+			}
+		}
+		return wrap(mix);
+	}
+
+	private static byte[] wrap(double[] mix)
+	{
+		int total = mix.length;
 		int dataBytes = total * 2;
 		byte[] wav = new byte[44 + dataBytes];
 		putAscii(wav, 0, "RIFF");

@@ -233,7 +233,7 @@ class OverloadSyncOverlay extends WidgetItemOverlay
 			Color color = null;
 			if (config.showChainCue())
 			{
-				int toClick = clock.ticksToChainClick(tick, adjust);
+				int toClick = clock.ticksToChainClick(tick, plugin.chainAdjust());
 				color = cueColor(toClick, config.overloadWindow());
 				if (text == null && color != null)
 				{
@@ -242,6 +242,14 @@ class OverloadSyncOverlay extends WidgetItemOverlay
 				}
 			}
 			return new Cue(text, color);
+		}
+
+		if (config.showChainCue() && clock.isChainKnown(tick))
+		{
+			// Just wore off: keep counting to the chained click, which goes in a tick after the expiry.
+			int toClick = clock.ticksToChainClick(tick, plugin.chainAdjust());
+			Color color = cueColor(toClick, config.overloadWindow());
+			return new Cue(color != null ? String.valueOf(Math.max(0, toClick)) : null, color);
 		}
 
 		if (!config.showSipCountdown())

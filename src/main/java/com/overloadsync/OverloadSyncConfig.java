@@ -87,7 +87,7 @@ public interface OverloadSyncConfig extends Config
 	)
 	default int overloadWindow()
 	{
-		return 6;
+		return 24;
 	}
 
 	@ConfigItem(
@@ -100,6 +100,19 @@ public interface OverloadSyncConfig extends Config
 	default boolean sipFeedback()
 	{
 		return true;
+	}
+
+	@ConfigItem(
+		keyName = "healCheck",
+		name = "Heal check (testing)",
+		description = "After you re-sip an overload that was still running, say in chat whether you received the 50 HP heal<br>"
+			+ "an overload gives when it wears off. Needs your HP to be about 40 below max to show it",
+		section = overloadSection,
+		position = 5
+	)
+	default boolean healCheck()
+	{
+		return false;
 	}
 
 	@ConfigItem(
@@ -142,7 +155,7 @@ public interface OverloadSyncConfig extends Config
 	)
 	default boolean brewOnlyBelowHp()
 	{
-		return false;
+		return true;
 	}
 
 	@Range(min = 1, max = 99)
@@ -221,7 +234,7 @@ public interface OverloadSyncConfig extends Config
 	)
 	default boolean blockOverload()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigItem(
@@ -234,7 +247,7 @@ public interface OverloadSyncConfig extends Config
 	)
 	default boolean blockPrayerEnhance()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigItem(
@@ -427,6 +440,20 @@ public interface OverloadSyncConfig extends Config
 		return TextPosition.BOTTOM_RIGHT;
 	}
 
+	@ConfigItem(
+		keyName = "keepHeal",
+		name = "Keep the 50 HP heal",
+		description = "Re-drinking an overload on the exact tick the last one wears off cancels the 50 HP heal it<br>"
+			+ "gives. With this on, the chained cue is one tick later, so you keep the heal and your stats sit<br>"
+			+ "one level down for a single tick. Turn it off for the exact-tick click and no heal.",
+		section = timingSection,
+		position = 1
+	)
+	default boolean keepHeal()
+	{
+		return true;
+	}
+
 	@Range(min = -2, max = 2)
 	@Units(Units.TICKS)
 	@ConfigItem(
@@ -440,5 +467,51 @@ public interface OverloadSyncConfig extends Config
 	default int clickAdjust()
 	{
 		return 0;
+	}
+
+	@ConfigSection(
+		name = "Sound alerts",
+		description = "Audio cues for re-potting an overload",
+		position = 7
+	)
+	String alertSection = "alerts";
+
+	@ConfigItem(
+		keyName = "expiryWarning",
+		name = "Warning sound",
+		description = "Play a warning when the game says your overload effect has almost run out",
+		section = alertSection,
+		position = 0
+	)
+	default boolean expiryWarning()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "countdownBeeps",
+		name = "Countdown beeps",
+		description = "Four beeps like a race start: low beeps 6, 4 and 2 ticks before the click, then a longer,<br>"
+			+ "higher beep on the tick to click.",
+		section = alertSection,
+		position = 1
+	)
+	default boolean countdownBeeps()
+	{
+		return true;
+	}
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+		keyName = "alertVolume",
+		name = "Alert volume",
+		description = "Volume of the warning and countdown beeps, 0 to 100%. 0 is silent.",
+		section = alertSection,
+		position = 2
+	)
+	default int alertVolume()
+	{
+		return 25;
 	}
 }
