@@ -126,28 +126,59 @@ public class OverloadSyncPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
-		clock.reset();
-		healCheck.reset();
+		// Another plugin (such as Clean Screenshots) may stop this one for a moment and start it again. If that was
+		// only a moment ago in the same game session, keep what has been learned instead of starting from scratch.
+		boolean resume = stoppedAtMs != 0
+			&& System.currentTimeMillis() - stoppedAtMs < RESUME_KEEP_MS
+			&& stoppedTick != -1
+			&& client.getGameState() == GameState.LOGGED_IN
+			&& client.getTickCount() - stoppedTick >= 0
+			&& client.getTickCount() - stoppedTick <= RESUME_KEEP_TICKS;
+		stoppedAtMs = 0;
+
 		sound.warmUp();
-		Arrays.fill(lastLevels, -1);
 		freshLogin = false;
-		prayerEnhanceUntilTick = -1;
+		if (!resume)
+		{
+			clock.reset();
+			healCheck.reset();
+			Arrays.fill(lastLevels, -1);
+			prayerEnhanceUntilTick = -1;
+		}
 		overlayManager.add(overlay);
 		clientThread.invokeLater(() ->
 		{
 			if (client.getGameState() == GameState.LOGGED_IN)
 			{
 				readLevels();
-				clock.onOverloadAlreadyActive(client.getVarbitValue(VarbitID.RAIDS_OVERLOAD_TIMER));
+				int value = client.getVarbitValue(VarbitID.RAIDS_OVERLOAD_TIMER);
+				if (resume)
+				{
+					clock.resync(value, client.getTickCount());
+					healCheck.reset();
+					healCheck.onTimer(value, client.getTickCount(), false);
+				}
+				else
+				{
+					clock.onOverloadAlreadyActive(value);
+				}
 			}
 		});
 	}
+
+	/** A stop and start within this long (and this many game ticks) keeps the learned timing. */
+	private static final long RESUME_KEEP_MS = 60_000;
+	private static final int RESUME_KEEP_TICKS = 100;
+
+	private long stoppedAtMs;
+	private int stoppedTick = -1;
 
 	@Override
 	protected void shutDown()
 	{
 		overlayManager.remove(overlay);
-		clock.reset();
+		stoppedAtMs = System.currentTimeMillis();
+		stoppedTick = client.getGameState() == GameState.LOGGED_IN ? client.getTickCount() : -1;
 		sound.close();
 	}
 
