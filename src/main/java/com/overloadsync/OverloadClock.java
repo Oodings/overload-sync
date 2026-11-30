@@ -89,6 +89,57 @@ class OverloadClock
 		nextReboostTick = -1;
 	}
 
+	/**
+	 * Catches the clock up after the plugin was stopped for a moment (for example paused to take a clean screenshot)
+	 * and missed some re-boosts. Walks the re-boosts that should have happened and keeps the timing if the game's
+	 * count agrees; otherwise falls back to "running, timing unknown".
+	 */
+	void resync(int value, int tick)
+	{
+		if (nextReboostTick == -1 || reboostsLeft <= 0)
+		{
+			if (value > 0 && reboostsLeft <= 0)
+			{
+				onOverloadAlreadyActive(value);
+			}
+			else if (value <= 0)
+			{
+				reboostsLeft = 0;
+				nextReboostTick = -1;
+			}
+			return;
+		}
+
+		int next = nextReboostTick;
+		int left = reboostsLeft;
+		int expired = -1;
+		while (tick >= next && left > 0)
+		{
+			if (left == 1)
+			{
+				expired = next;
+			}
+			left--;
+			next += REBOOST_TICKS;
+		}
+
+		if (left == Math.max(0, value))
+		{
+			reboostsLeft = left;
+			nextReboostTick = left > 0 ? next : -1;
+			if (left == 0 && expired != -1)
+			{
+				expiredTick = expired;
+			}
+		}
+		else
+		{
+			// A sip or other change was missed: all that is known is that an overload is running.
+			expiredTick = -1;
+			onOverloadAlreadyActive(value);
+		}
+	}
+
 	boolean wasLastSipChained()
 	{
 		return lastSipChained;
